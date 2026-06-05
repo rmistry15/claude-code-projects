@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Didsbury Eats</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: #0d0f18;
+      color: #e8eaf0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── TOP BAR ───────────────────────────────────────── */
+    #topbar {
+      height: 62px;
+      background: #13162a;
+      border-bottom: 1px solid #1e2240;
+      display: flex;
+      align-items: center;
+      padding: 0 20px;
+      gap: 16px;
+      flex-shrink: 0;
+      z-index: 1000;
+    }
+    #logo {
+      font-size: 1.2rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
+    #logo span { color: #ff6b35; }
+
+    #count-badge {
+      background: #1e2240;
+      border: 1px solid #2a2f55;
+      border-radius: 20px;
+      padding: 4px 12px;
+      font-size: 0.75rem;
+      color: #8b90b8;
+      white-space: nowrap;
+    }
+    #count-badge b { color: #ff6b35; }
+
+    .filter-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+      flex-wrap: wrap;
+    }
+    .filter-label {
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #555b7e;
+      margin-right: 2px;
+    }
+    select, .filter-btn {
+      background: #1e2240;
+      border: 1px solid #2a2f55;
+      color: #c8cce0;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      font-family: 'Inter', sans-serif;
+      cursor: pointer;
+      transition: border-color .2s, background .2s;
+      outline: none;
+    }
+    select:hover, .filter-btn:hover { border-color: #ff6b35; background: #222644; }
+    .filter-btn.active {
+      background: #ff6b35;
+      border-color: #ff6b35;
+      color: #fff;
+      font-weight: 600;
+    }
+
+    /* ── MAIN ──────────────────────────────────────────── */
+    #main {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+      min-height: 0;
+    }
+
+    /* ── MAP ───────────────────────────────────────────── */
+    #map {
+      flex: 1;
+      min-width: 0;
+    }
+    /* Make OSM tiles look dark/moody */
+    .leaflet-tile-pane {
+      filter: brightness(0.55) saturate(0.7) hue-rotate(190deg);
+    }
+    .leaflet-control-zoom a {
+      background: #13162a !important;
+      color: #c8cce0 !important;
+      border-color: #2a2f55 !important;
+    }
+    .leaflet-control-zoom a:hover { background: #ff6b35 !important; color: #fff !important; }
+    .leaflet-control-attribution {
+      background: rgba(13,15,24,0.85) !important;
+      color: #555b7e !important;
+      font-size: 10px !important;
+    }
+    .leaflet-control-attribution a { color: #ff6b35 !important; }
+
+    /* ── DETAIL PANEL ──────────────────────────────────── */
+    #panel {
+      width: 340px;
+      flex-shrink: 0;
+      background: #13162a;
+      border-left: 1px solid #1e2240;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      transform: translateX(340px);
+      transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    #panel.open { transform: translateX(0); }
+
+    #panel-close {
+      position: absolute;
+      top: 14px; right: 14px;
+      background: #1e2240;
+      border: 1px solid #2a2f55;
+      color: #8b90b8;
+      width: 30px; height: 30px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+      font-size: 0.95rem;
+      transition: background .2s, color .2s;
+      z-index: 2;
+    }
+    #panel-close:hover { background: #ff6b35; color: #fff; border-color: #ff6b35; }
+
+    #panel-header {
+      position: relative;
+      padding: 28px 20px 20px;
+      border-bottom: 1px solid #1e2240;
+    }
+    #panel-cuisine-tag {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 20px;
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      margin-bottom: 10px;
+    }
+    #panel-name {
+      font-size: 1.35rem;
+      font-weight: 800;
+      line-height: 1.2;
+      margin-bottom: 12px;
+      letter-spacing: -0.02em;
+    }
+    #panel-meta { display: flex; align-items: center; gap: 14px; }
+
+    .stars { display: flex; gap: 2px; }
+    .star { font-size: 0.9rem; }
+    .star.filled { color: #ffd700; }
+    .star.empty  { color: #2a2f55; }
+    .rating-num  { font-size: 0.85rem; font-weight: 700; color: #ffd700; }
+
+    .price-display { font-size: 0.9rem; font-weight: 700; letter-spacing: 0.05em; }
+    .price-active   { color: #4ade80; }
+    .price-inactive { color: #2a2f55; }
+
+    #panel-body { padding: 20px; flex: 1; overflow-y: auto; }
+    #panel-body::-webkit-scrollbar { width: 4px; }
+    #panel-body::-webkit-scrollbar-track { background: transparent; }
+    #panel-body::-webkit-scrollbar-thumb { background: #2a2f55; border-radius: 2px; }
+
+    .panel-section { margin-bottom: 20px; }
+    .panel-section-title {
+      font-size: 0.65rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: #555b7e;
+      margin-bottom: 6px;
+    }
+    #panel-desc    { font-size: 0.9rem; line-height: 1.6; color: #c0c4dc; }
+    #panel-address { font-size: 0.85rem; color: #8b90b8; display: flex; align-items: flex-start; gap: 6px; }
+
+    .fahhh-btn {
+      width: 100%;
+      padding: 14px;
+      background: linear-gradient(135deg, #ff6b35, #ff3366);
+      border: none;
+      border-radius: 10px;
+      color: #fff;
+      font-family: 'Inter', sans-serif;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      letter-spacing: 0.03em;
+      transition: opacity .2s, transform .1s;
+      margin-top: 4px;
+    }
+    .fahhh-btn:hover  { opacity: 0.9; }
+    .fahhh-btn:active { transform: scale(0.97); }
+
+    /* ── MARKERS ───────────────────────────────────────── */
+    .cm-wrap {
+      position: relative;
+      width: 38px; height: 44px;
+    }
+    .cm-pin {
+      width: 34px; height: 34px;
+      border-radius: 50% 50% 50% 0;
+      transform: rotate(-45deg);
+      display: flex; align-items: center; justify-content: center;
+      border: 2.5px solid rgba(255,255,255,0.3);
+      box-shadow: 0 3px 10px rgba(0,0,0,0.5);
+      cursor: pointer;
+      transition: transform .2s;
+    }
+    .cm-pin:hover { transform: rotate(-45deg) scale(1.18); }
+    .cm-emoji { transform: rotate(45deg); font-size: 14px; line-height: 1; }
+    .cm-pulse {
+      position: absolute;
+      top: -6px; left: -6px;
+      width: 46px; height: 46px;
+      border-radius: 50%;
+      border: 3px solid;
+      animation: ping 1.4s ease-out infinite;
+      opacity: 0;
+      pointer-events: none;
+    }
+    @keyframes ping {
+      0%   { transform: scale(0.6); opacity: 0.9; }
+      100% { transform: scale(1.7); opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+
+<div id="topbar">
+  <div id="logo">🍽 <span>Didsbury</span> Eats</div>
+  <div id="count-badge">Showing <b id="visible-count">18</b> places</div>
+  <div class="filter-group">
+    <span class="filter-label">Cuisine</span>
+    <select id="filter-cuisine" onchange="applyFilters()">
+      <option value="all">All cuisines</option>
+      <option value="Italian">Italian</option>
+      <option value="Indian">Indian</option>
+      <option value="Thai">Thai</option>
+      <option value="Japanese">Japanese</option>
+      <option value="Vegetarian">Vegetarian</option>
+      <option value="Gastropub">Gastropub</option>
+      <option value="French">French</option>
+      <option value="Spanish">Spanish</option>
+      <option value="Middle Eastern">Middle Eastern</option>
+      <option value="Modern British">Modern British</option>
+    </select>
+    <span class="filter-label">Price</span>
+    <button class="filter-btn active" data-price="all" onclick="setPriceFilter(this)">All</button>
+    <button class="filter-btn" data-price="£"   onclick="setPriceFilter(this)">£</button>
+    <button class="filter-btn" data-price="££"  onclick="setPriceFilter(this)">££</button>
+    <button class="filter-btn" data-price="£££" onclick="setPriceFilter(this)">£££</button>
+    <span class="filter-label">Rating</span>
+    <button class="filter-btn active" data-rating="0"   onclick="setRatingFilter(this)">All</button>
+    <button class="filter-btn" data-rating="4.0" onclick="setRatingFilter(this)">4.0+</button>
+    <button class="filter-btn" data-rating="4.5" onclick="setRatingFilter(this)">4.5+</button>
+  </div>
+</div>
+
+<div id="main">
+  <div id="map"></div>
+
+  <div id="panel">
+    <button id="panel-close" onclick="closePanel()">✕</button>
+    <div id="panel-header">
+      <div id="panel-cuisine-tag"></div>
+      <div id="panel-name"></div>
+      <div id="panel-meta">
+        <div class="stars" id="panel-stars"></div>
+        <div class="rating-num" id="panel-rating"></div>
+        <div class="price-display" id="panel-price"></div>
+      </div>
+    </div>
+    <div id="panel-body">
+      <div class="panel-section">
+        <div class="panel-section-title">About</div>
+        <div id="panel-desc"></div>
+      </div>
+      <div class="panel-section">
+        <div class="panel-section-title">Address</div>
+        <div id="panel-address"></div>
+      </div>
+      <button class="fahhh-btn" onclick="playFahhh()">🔊 FAHHH!</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+
+// ── REAL DIDSBURY RESTAURANTS ────────────────────────────────────────────
+const restaurants = [
+  {
+    name: "Sugo Pasta Kitchen",
+    lat: 53.4128, lng: -2.2412,
+    cuisine: "Italian", rating: 4.8, price: "££",
+    description: "Handmade Southern Italian pasta using quality imported produce. The paccheri and nduja dishes are legendary in Manchester. One of Didsbury's finest.",
+    address: "114a Burton Rd, West Didsbury M20 1LP"
+  },
+  {
+    name: "Hispi Bistro",
+    lat: 53.4142, lng: -2.2280,
+    cuisine: "French", rating: 4.7, price: "£££",
+    description: "Gary Usher's acclaimed bistro with 2 AA Rosettes. Exceptional seasonal French cooking, brilliant Sunday roast and one of Manchester's best tasting menus.",
+    address: "1C School Ln, Didsbury M20 6RD"
+  },
+  {
+    name: "Volta Eaterie & Bar",
+    lat: 53.4124, lng: -2.2415,
+    cuisine: "Spanish", rating: 4.6, price: "££",
+    description: "Intimate wine bar and sharing-plate restaurant on Burton Road. Outstanding wine list, brilliant small plates. Always worth booking ahead.",
+    address: "167 Burton Rd, West Didsbury M20 2LN"
+  },
+  {
+    name: "Greens",
+    lat: 53.4112, lng: -2.2435,
+    cuisine: "Vegetarian", rating: 4.5, price: "££",
+    description: "Simon Rimmer's iconic vegetarian restaurant — a Didsbury institution since 1990. Creative, generous meat-free cooking beloved by vegetarians and carnivores alike.",
+    address: "43 Lapwing Ln, West Didsbury M20 2NT"
+  },
+  {
+    name: "FOLK",
+    lat: 53.4125, lng: -2.2418,
+    cuisine: "Modern British", rating: 4.5, price: "££",
+    description: "Stylish neighbourhood restaurant on Burton Road serving modern European plates. Great brunch and Sunday lunch. Beautifully designed space.",
+    address: "169-171 Burton Rd, West Didsbury M20 2LN"
+  },
+  {
+    name: "Porta",
+    lat: 53.4118, lng: -2.2432,
+    cuisine: "Spanish", rating: 4.5, price: "££",
+    description: "Excellent Spanish tapas bar — pintxos, jamón, razor clams, and a superb selection of Spanish wines and sherry. Casual and buzzy.",
+    address: "202 Burton Rd, West Didsbury M20 2LW"
+  },
+  {
+    name: "Pomegranate",
+    lat: 53.4122, lng: -2.2413,
+    cuisine: "Middle Eastern", rating: 4.4, price: "££",
+    description: "Vibrant Middle Eastern and Mediterranean restaurant. Mezze boards, shawarma, and freshly baked flatbreads. Hugely popular with locals.",
+    address: "164-166 Burton Rd, West Didsbury M20 1LH"
+  },
+  {
+    name: "The Lime Tree",
+    lat: 53.4115, lng: -2.2428,
+    cuisine: "Modern British", rating: 4.4, price: "£££",
+    description: "A Didsbury institution since 1987. Elegant modern British dining with a seasonal menu, excellent wine list, and warm service. Perfect for special occasions.",
+    address: "8 Lapwing Ln, West Didsbury M20 2WS"
+  },
+  {
+    name: "OKitchen",
+    lat: 53.4130, lng: -2.2305,
+    cuisine: "Japanese", rating: 4.4, price: "££",
+    description: "Japanese and Korean restaurant with fresh sushi, bibimbap, and Korean BBQ. Expertly prepared with quality ingredients — the omakase is a must.",
+    address: "Didsbury Village, M20"
+  },
+  {
+    name: "Zumuku Sushi",
+    lat: 53.4135, lng: -2.2402,
+    cuisine: "Japanese", rating: 4.3, price: "££",
+    description: "Fresh, carefully prepared sushi and Japanese small plates on Burton Road. Authentic flavours, great value omakase sets, and excellent sake selection.",
+    address: "136 Burton Rd, West Didsbury M20 1JQ"
+  },
+  {
+    name: "The Original Third Eye",
+    lat: 53.4148, lng: -2.2268,
+    cuisine: "Indian", rating: 4.3, price: "££",
+    description: "Established in 2000, this Didsbury favourite serves rich, aromatic Indian curries with generous portions. The lamb shank and biryanis are standouts.",
+    address: "Wilmslow Rd, Didsbury M20 5PG"
+  },
+  {
+    name: "The Metropolitan",
+    lat: 53.4108, lng: -2.2422,
+    cuisine: "Gastropub", rating: 4.3, price: "££",
+    description: "Classic West Didsbury gastropub with excellent craft beer selection, hearty food, and a lovely beer garden. Sunday roasts are famous locally.",
+    address: "2 Lapwing Ln, West Didsbury M20 2WS"
+  },
+  {
+    name: "Albert's Didsbury",
+    lat: 53.4140, lng: -2.2272,
+    cuisine: "Modern British", rating: 4.3, price: "££",
+    description: "Stylish brasserie in the heart of Didsbury Village. All-day dining with a great cocktail bar, wood-fired dishes, and a sun-trap terrace.",
+    address: "20 School Ln, Didsbury M20 6RD"
+  },
+  {
+    name: "Piccolino",
+    lat: 53.4143, lng: -2.2276,
+    cuisine: "Italian", rating: 4.2, price: "££",
+    description: "Upscale Italian restaurant with a retractable roof terrace. Reliable classic Italian cooking — pasta, risotto, and wood-fired dishes in elegant surroundings.",
+    address: "8 Lapwing Ln, Didsbury M20 6RD"
+  },
+  {
+    name: "The Didsbury",
+    lat: 53.4145, lng: -2.2283,
+    cuisine: "Gastropub", rating: 4.2, price: "££",
+    description: "Quintessential village pub with great ales, honest food, and a much-loved beer garden. One of Didsbury's most popular local spots.",
+    address: "852 Wilmslow Rd, Didsbury M20 2RN"
+  },
+  {
+    name: "Koh Thai",
+    lat: 53.4110, lng: -2.2445,
+    cuisine: "Thai", rating: 4.2, price: "££",
+    description: "Vibrant Thai restaurant with punchy, fragrant flavours. The green curry and pad see ew are excellent. Great cocktails and a lively atmosphere.",
+    address: "16 Lapwing Ln, West Didsbury M20 2WS"
+  },
+  {
+    name: "Cru",
+    lat: 53.4138, lng: -2.2265,
+    cuisine: "Modern British", rating: 4.3, price: "££",
+    description: "New neighbourhood wine bar and small-plates restaurant on Warburton Street. Brilliant natural wine list and creative seasonal snacks.",
+    address: "Warburton St, Didsbury M20"
+  },
+  {
+    name: "2Nakhon",
+    lat: 53.4122, lng: -2.2390,
+    cuisine: "Thai", rating: 4.2, price: "££",
+    description: "Contemporary Thai cooking inspired by the Nakhon Ratchasima region. Bold, less-familiar dishes not found in typical Thai restaurants. A real discovery.",
+    address: "Burton Rd, West Didsbury M20"
+  },
+];
+
+// ── CUISINE CONFIG ────────────────────────────────────────────────────────
+const COLOURS = {
+  Italian:        '#e74c3c',
+  Indian:         '#f39c12',
+  Thai:           '#e91e63',
+  Japanese:       '#9b59b6',
+  Vegetarian:     '#27ae60',
+  Gastropub:      '#3498db',
+  French:         '#8e44ad',
+  Spanish:        '#e67e22',
+  'Middle Eastern':'#00bcd4',
+  'Modern British':'#1abc9c',
+};
+const EMOJI = {
+  Italian: '🍕', Indian: '🍛', Thai: '🌶', Japanese: '🍱',
+  Vegetarian: '🥗', Gastropub: '🍺', French: '🥐', Spanish: '🥘',
+  'Middle Eastern': '🫒', 'Modern British': '🍽',
+};
+
+// ── MAP SETUP ─────────────────────────────────────────────────────────────
+const map = L.map('map', { zoomControl: true }).setView([53.4128, -2.2360], 15);
+
+// OpenStreetMap tiles — most reliable, no API key needed
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  maxZoom: 19,
+}).addTo(map);
+
+// ── MARKERS ───────────────────────────────────────────────────────────────
+let markers = [];
+let activeFilter = { cuisine: 'all', price: 'all', rating: 0 };
+let activePulseEl = null;
+
+function makeIcon(r) {
+  const col   = COLOURS[r.cuisine] || '#ff6b35';
+  const emoji = EMOJI[r.cuisine]   || '🍽';
+  return L.divIcon({
+    className: '',
+    iconSize:   [38, 44],
+    iconAnchor: [17, 40],
+    html: `<div class="cm-wrap">
+             <div class="cm-pin" style="background:${col}">
+               <span class="cm-emoji">${emoji}</span>
+             </div>
+           </div>`,
+  });
+}
+
+function buildMarkers() {
+  restaurants.forEach(r => {
+    const m = L.marker([r.lat, r.lng], { icon: makeIcon(r) });
+    m.on('click', () => openPanel(r, m));
+    m.addTo(map);
+    markers.push({ layer: m, data: r });
+  });
+  updateCount();
+}
+
+// ── FILTERS ───────────────────────────────────────────────────────────────
+function applyFilters() {
+  activeFilter.cuisine = document.getElementById('filter-cuisine').value;
+  let n = 0;
+  markers.forEach(({ layer, data }) => {
+    const ok =
+      (activeFilter.cuisine === 'all' || data.cuisine === activeFilter.cuisine) &&
+      (activeFilter.price   === 'all' || data.price   === activeFilter.price)   &&
+      data.rating >= activeFilter.rating;
+    ok ? (map.hasLayer(layer) || layer.addTo(map), n++) :
+         (map.hasLayer(layer) && map.removeLayer(layer));
+  });
+  document.getElementById('visible-count').textContent = n;
+}
+
+function setPriceFilter(btn) {
+  document.querySelectorAll('[data-price]').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  activeFilter.price = btn.dataset.price;
+  applyFilters();
+}
+
+function setRatingFilter(btn) {
+  document.querySelectorAll('[data-rating]').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  activeFilter.rating = parseFloat(btn.dataset.rating);
+  applyFilters();
+}
+
+function updateCount() {
+  document.getElementById('visible-count').textContent = restaurants.length;
+}
+
+// ── DETAIL PANEL ──────────────────────────────────────────────────────────
+function openPanel(r, marker) {
+  const col   = COLOURS[r.cuisine] || '#ff6b35';
+  const emoji = EMOJI[r.cuisine]   || '🍽';
+
+  const tag = document.getElementById('panel-cuisine-tag');
+  tag.textContent = `${emoji} ${r.cuisine}`;
+  tag.style.cssText = `background:${col}22;color:${col};border:1px solid ${col}44`;
+
+  document.getElementById('panel-name').textContent = r.name;
+
+  const starsEl = document.getElementById('panel-stars');
+  starsEl.innerHTML = [1,2,3,4,5].map(i =>
+    `<span class="star ${i <= Math.round(r.rating) ? 'filled' : 'empty'}">★</span>`
+  ).join('');
+  document.getElementById('panel-rating').textContent = r.rating.toFixed(1);
+
+  const parts = ['£','££','£££'];
+  const idx = parts.indexOf(r.price);
+  document.getElementById('panel-price').innerHTML =
+    parts.map((p,i) => `<span class="${i<=idx?'price-active':'price-inactive'}">${p.slice(-1)}</span>`).join('');
+
+  document.getElementById('panel-desc').textContent    = r.description;
+  document.getElementById('panel-address').innerHTML   = `<span>📍</span><span>${r.address}</span>`;
+
+  document.getElementById('panel').classList.add('open');
+
+  // pulse ring on marker
+  if (activePulseEl) activePulseEl.querySelector('.cm-pulse')?.remove();
+  const el = marker.getElement();
+  if (el) {
+    const ring = document.createElement('div');
+    ring.className = 'cm-pulse';
+    ring.style.borderColor = col;
+    el.querySelector('.cm-wrap')?.appendChild(ring);
+    activePulseEl = el;
+  }
+
+  playFahhh();
+}
+
+function closePanel() {
+  document.getElementById('panel').classList.remove('open');
+  if (activePulseEl) { activePulseEl.querySelector('.cm-pulse')?.remove(); activePulseEl = null; }
+}
+
+// ── FAHHH SOUND ───────────────────────────────────────────────────────────
+// Synthesises the viral Taileons "FAHHH!" — sharp exasperated vocal exclamation.
+// F fricative burst → voiced AH vowel (formants F1~750Hz, F2~1200Hz) → fast decay.
+function playFahhh() {
+  const ac  = new (window.AudioContext || window.webkitAudioContext)();
+  const now = ac.currentTime;
+
+  // "F" fricative — short burst of highpass-filtered white noise
+  const nLen = Math.floor(ac.sampleRate * 0.055);
+  const nBuf = ac.createBuffer(1, nLen, ac.sampleRate);
+  const nd   = nBuf.getChannelData(0);
+  for (let i = 0; i < nLen; i++) nd[i] = (Math.random() * 2 - 1);
+  const nSrc  = ac.createBufferSource(); nSrc.buffer = nBuf;
+  const nHp   = ac.createBiquadFilter(); nHp.type = 'highpass'; nHp.frequency.value = 3800;
+  const nGain = ac.createGain();
+  nGain.gain.setValueAtTime(0.55, now);
+  nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+  nSrc.connect(nHp); nHp.connect(nGain); nGain.connect(ac.destination);
+  nSrc.start(now); nSrc.stop(now + 0.06);
+
+  // "AHHH" voiced vowel — sawtooth through two formant bandpass filters
+  const osc = ac.createOscillator();
+  osc.type = 'sawtooth';
+  // Pitch: starts high-ish (exasperated shout ~290 Hz), drops quickly like a real vocal
+  osc.frequency.setValueAtTime(290, now + 0.05);
+  osc.frequency.exponentialRampToValueAtTime(210, now + 0.55);
+
+  // Formant 1 — "AH" open vowel ~750 Hz
+  const f1 = ac.createBiquadFilter();
+  f1.type = 'bandpass'; f1.frequency.value = 750; f1.Q.value = 6;
+
+  // Formant 2 — "AH" open vowel ~1200 Hz
+  const f2 = ac.createBiquadFilter();
+  f2.type = 'bandpass'; f2.frequency.value = 1200; f2.Q.value = 9;
+  const g2 = ac.createGain(); g2.gain.value = 0.55;
+
+  // Master envelope: fast attack (voice onset), fast decay (shout cuts off)
+  const env = ac.createGain();
+  env.gain.setValueAtTime(0, now);
+  env.gain.linearRampToValueAtTime(0.9, now + 0.065);  // sharp attack
+  env.gain.setValueAtTime(0.85, now + 0.18);            // brief sustain
+  env.gain.exponentialRampToValueAtTime(0.001, now + 0.65); // decay
+
+  osc.connect(f1); f1.connect(env);
+  osc.connect(f2); f2.connect(g2); g2.connect(env);
+  env.connect(ac.destination);
+  osc.start(now + 0.04); osc.stop(now + 0.7);
+
+  // Slight body — sub oscillator to give it chest/weight
+  const sub  = ac.createOscillator();
+  const subG = ac.createGain();
+  sub.type = 'sine';
+  sub.frequency.setValueAtTime(145, now + 0.05);
+  sub.frequency.exponentialRampToValueAtTime(100, now + 0.5);
+  subG.gain.setValueAtTime(0, now);
+  subG.gain.linearRampToValueAtTime(0.25, now + 0.07);
+  subG.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+  sub.connect(subG); subG.connect(ac.destination);
+  sub.start(now + 0.04); sub.stop(now + 0.6);
+}
+
+// ── INIT ──────────────────────────────────────────────────────────────────
+buildMarkers();
+
+</script>
+</body>
+</html>

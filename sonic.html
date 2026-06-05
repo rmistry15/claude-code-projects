@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Sonic the Hedgehog</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #000; overflow: hidden; }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+const W = canvas.width;
+const H = canvas.height;
+const GROUND_Y = H - 80;
+const LEVEL_W = 6000;
+const GRAVITY = 0.6;
+const JUMP_V = -16;
+const SPEED = 6;
+
+// ── Player ──────────────────────────────────────────────────────────────
+const sonic = {
+  x: 120, y: GROUND_Y - 48,
+  w: 36, h: 48,
+  vx: 0, vy: 0,
+  grounded: false,
+  facing: 1,
+  frame: 0, frameTimer: 0,
+};
+
+// ── Platforms ────────────────────────────────────────────────────────────
+const platforms = [
+  { x: 300,  y: GROUND_Y - 120, w: 160, h: 20 },
+  { x: 550,  y: GROUND_Y - 200, w: 120, h: 20 },
+  { x: 780,  y: GROUND_Y - 140, w: 180, h: 20 },
+  { x: 1050, y: GROUND_Y - 260, w: 140, h: 20 },
+  { x: 1300, y: GROUND_Y - 160, w: 200, h: 20 },
+  { x: 1600, y: GROUND_Y - 220, w: 120, h: 20 },
+  { x: 1850, y: GROUND_Y - 300, w: 160, h: 20 },
+  { x: 2100, y: GROUND_Y - 180, w: 140, h: 20 },
+  { x: 2400, y: GROUND_Y - 240, w: 180, h: 20 },
+  { x: 2700, y: GROUND_Y - 140, w: 120, h: 20 },
+  { x: 2950, y: GROUND_Y - 320, w: 160, h: 20 },
+  { x: 3250, y: GROUND_Y - 200, w: 200, h: 20 },
+  { x: 3550, y: GROUND_Y - 260, w: 140, h: 20 },
+  { x: 3850, y: GROUND_Y - 180, w: 160, h: 20 },
+  { x: 4150, y: GROUND_Y - 280, w: 120, h: 20 },
+  { x: 4400, y: GROUND_Y - 160, w: 180, h: 20 },
+  { x: 4700, y: GROUND_Y - 240, w: 140, h: 20 },
+  { x: 5000, y: GROUND_Y - 300, w: 200, h: 20 },
+];
+
+// ── Rings ─────────────────────────────────────────────────────────────────
+function ring(x, y) { return { x, y, collected: false }; }
+const rings = [
+  // ground level clusters
+  ring(200, GROUND_Y - 30), ring(240, GROUND_Y - 30), ring(280, GROUND_Y - 30),
+  ring(450, GROUND_Y - 30), ring(490, GROUND_Y - 30),
+  ring(700, GROUND_Y - 30), ring(740, GROUND_Y - 30), ring(780, GROUND_Y - 30),
+  // on platforms
+  ring(340, GROUND_Y - 155), ring(380, GROUND_Y - 155), ring(420, GROUND_Y - 155),
+  ring(590, GROUND_Y - 235), ring(630, GROUND_Y - 235),
+  ring(820, GROUND_Y - 175), ring(860, GROUND_Y - 175),
+  ring(1090, GROUND_Y - 295), ring(1130, GROUND_Y - 295), ring(1170, GROUND_Y - 295),
+  ring(1350, GROUND_Y - 195), ring(1390, GROUND_Y - 195),
+  // floating arcs
+  ring(2000, GROUND_Y - 100), ring(2040, GROUND_Y - 130), ring(2080, GROUND_Y - 150),
+  ring(2120, GROUND_Y - 130), ring(2160, GROUND_Y - 100),
+  // higher up
+  ring(2970, GROUND_Y - 355), ring(3010, GROUND_Y - 355), ring(3050, GROUND_Y - 355),
+  ring(3600, GROUND_Y - 295), ring(3640, GROUND_Y - 295),
+  ring(4190, GROUND_Y - 315), ring(4230, GROUND_Y - 315),
+  // near end
+  ring(4750, GROUND_Y - 275), ring(4790, GROUND_Y - 275), ring(4830, GROUND_Y - 275),
+  ring(5050, GROUND_Y - 335), ring(5100, GROUND_Y - 335), ring(5150, GROUND_Y - 335),
+];
+
+const TOTAL_RINGS = rings.length;
+let collected = 0;
+let won = false;
+let cameraX = 0;
+
+// ── Input ─────────────────────────────────────────────────────────────────
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Space') e.preventDefault();
+});
+window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+// ── Collision helpers ─────────────────────────────────────────────────────
+function rectOverlap(ax, ay, aw, ah, bx, by, bw, bh) {
+  return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+}
+
+function resolveCollisions() {
+  const allSurfaces = [
+    { x: 0, y: GROUND_Y, w: LEVEL_W, h: 200 },
+    ...platforms,
+  ];
+
+  // X pass
+  sonic.x += sonic.vx;
+  for (const s of allSurfaces) {
+    if (rectOverlap(sonic.x, sonic.y, sonic.w, sonic.h, s.x, s.y, s.w, s.h)) {
+      if (sonic.vx > 0) sonic.x = s.x - sonic.w;
+      else if (sonic.vx < 0) sonic.x = s.x + s.w;
+      sonic.vx = 0;
+    }
+  }
+
+  // Y pass
+  sonic.vy += GRAVITY;
+  if (sonic.vy > 18) sonic.vy = 18;
+  sonic.y += sonic.vy;
+  sonic.grounded = false;
+
+  for (const s of allSurfaces) {
+    if (rectOverlap(sonic.x, sonic.y, sonic.w, sonic.h, s.x, s.y, s.w, s.h)) {
+      if (sonic.vy > 0) {
+        sonic.y = s.y - sonic.h;
+        sonic.vy = 0;
+        sonic.grounded = true;
+      } else if (sonic.vy < 0) {
+        sonic.y = s.y + s.h;
+        sonic.vy = 0;
+      }
+    }
+  }
+
+  // world boundaries
+  if (sonic.x < 0) sonic.x = 0;
+  if (sonic.x + sonic.w > LEVEL_W) sonic.x = LEVEL_W - sonic.w;
+}
+
+// ── Drawing ────────────────────────────────────────────────────────────────
+function drawBackground() {
+  // sky gradient
+  const sky = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+  sky.addColorStop(0, '#1a8cd8');
+  sky.addColorStop(1, '#5dc8f5');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, GROUND_Y);
+
+  // clouds
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  const cloudPositions = [200, 600, 1100, 1700, 2400, 3100, 3800, 4500, 5200];
+  for (const cx of cloudPositions) {
+    const sx = cx - cameraX;
+    if (sx < -200 || sx > W + 200) continue;
+    drawCloud(sx, 60);
+    drawCloud(sx + 400, 110);
+  }
+}
+
+function drawCloud(x, y) {
+  ctx.beginPath();
+  ctx.arc(x,      y,      28, 0, Math.PI * 2);
+  ctx.arc(x + 30, y - 10, 36, 0, Math.PI * 2);
+  ctx.arc(x + 65, y,      28, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawGround() {
+  // green ground
+  ctx.fillStyle = '#3a9e3a';
+  ctx.fillRect(-cameraX, GROUND_Y, LEVEL_W, 40);
+  ctx.fillStyle = '#2d7a2d';
+  ctx.fillRect(-cameraX, GROUND_Y + 40, LEVEL_W, 160);
+}
+
+function drawPlatforms() {
+  for (const p of platforms) {
+    const sx = p.x - cameraX;
+    if (sx > W + 50 || sx + p.w < -50) continue;
+    ctx.fillStyle = '#8B5E3C';
+    ctx.fillRect(sx, p.y, p.w, p.h);
+    ctx.fillStyle = '#A0734A';
+    ctx.fillRect(sx, p.y, p.w, 5);
+  }
+}
+
+function drawRings() {
+  for (const r of rings) {
+    if (r.collected) continue;
+    const sx = r.x - cameraX;
+    if (sx < -20 || sx > W + 20) continue;
+    ctx.beginPath();
+    ctx.arc(sx, r.y, 10, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFD700';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(sx, r.y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#5dc8f5';
+    ctx.fill();
+    // shine
+    ctx.beginPath();
+    ctx.arc(sx - 3, r.y - 3, 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    ctx.fill();
+  }
+}
+
+function sonicFill(color, highlightColor, x, y, path) {
+  path();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+}
+
+function drawSonic() {
+  const sx = sonic.x - cameraX;
+  const sy = sonic.y;
+  const cx = sx + sonic.w / 2;
+  const cy = sy + sonic.h;
+  const leg = sonic.grounded && sonic.vx !== 0 ? Math.sin(sonic.frameTimer * 0.3) * 8 : 0;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (sonic.facing === -1) ctx.scale(-1, 1);
+  ctx.scale(1.5, 1.5);
+
+  const BLU  = '#2266cc';
+  const BLU2 = '#1a4ea8'; // shadow side
+  const TAN  = '#f0b860';
+  const RED  = '#cc2222';
+  const RED2 = '#991111';
+  const WHT  = '#ffffff';
+  const BLK  = '#111111';
+  const GRN  = '#33aa44';
+  const PINK = '#e87090';
+
+  ctx.lineJoin = 'round';
+  ctx.lineCap  = 'round';
+
+  // helper: fill + black outline
+  function draw(fillColor, pathFn) {
+    ctx.beginPath(); pathFn();
+    ctx.fillStyle = fillColor; ctx.fill();
+    ctx.strokeStyle = BLK; ctx.lineWidth = 1.6; ctx.stroke();
+  }
+
+  // ── SPIKES (behind head, go backward) ──────────────────────────────────
+  draw(BLU2, () => { ctx.moveTo(-4,-22); ctx.lineTo(-30,-26); ctx.lineTo(-7,-14); ctx.closePath(); });
+  draw(BLU2, () => { ctx.moveTo(-2,-28); ctx.lineTo(-26,-40); ctx.lineTo(-1,-20); ctx.closePath(); });
+  draw(BLU2, () => { ctx.moveTo(4,-32);  ctx.lineTo(-14,-48); ctx.lineTo(9,-24);  ctx.closePath(); });
+
+  // ── BODY ────────────────────────────────────────────────────────────────
+  draw(BLU, () => { ctx.ellipse(0,-10, 11,13, 0, 0, Math.PI*2); });
+
+  // body shading
+  ctx.beginPath(); ctx.ellipse(-3,-12, 5,8, -0.3, 0, Math.PI*2);
+  ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fill();
+
+  // belly
+  draw(TAN, () => { ctx.ellipse(3,-8, 7,9, 0, 0, Math.PI*2); });
+
+  // ── HEAD ────────────────────────────────────────────────────────────────
+  draw(BLU, () => { ctx.arc(2,-30, 20, 0, Math.PI*2); });
+
+  // head highlight (top-left sheen)
+  ctx.beginPath(); ctx.ellipse(-6,-38, 7,5, -0.6, 0, Math.PI*2);
+  ctx.fillStyle = 'rgba(255,255,255,0.22)'; ctx.fill();
+
+  // ── EAR ─────────────────────────────────────────────────────────────────
+  draw(BLU, () => { ctx.moveTo(-4,-46); ctx.lineTo(-13,-60); ctx.lineTo(7,-48); ctx.closePath(); });
+  draw(PINK,() => { ctx.moveTo(-4,-47); ctx.lineTo(-9,-56);  ctx.lineTo(5,-49);  ctx.closePath(); });
+
+  // ── MUZZLE ───────────────────────────────────────────────────────────────
+  draw(TAN, () => { ctx.ellipse(17,-25, 7,5, 0, 0, Math.PI*2); });
+  draw(TAN, () => { ctx.ellipse(15,-31, 6,5, 0, 0, Math.PI*2); });
+  // nose
+  draw(BLK, () => { ctx.ellipse(22,-29, 2.5,1.8, 0.4, 0, Math.PI*2); });
+
+  // ── EYE ──────────────────────────────────────────────────────────────────
+  // white sclera — large angular Sonic-eye shape
+  draw(WHT, () => {
+    ctx.moveTo(2,-37); ctx.bezierCurveTo(4,-45, 22,-45, 22,-37);
+    ctx.bezierCurveTo(22,-31, 4,-31, 2,-37); ctx.closePath();
+  });
+  // iris (green)
+  draw(GRN, () => { ctx.arc(14,-38, 5.5, 0, Math.PI*2); });
+  // gradient on iris
+  const ig = ctx.createRadialGradient(12,-40,1, 14,-38,5.5);
+  ig.addColorStop(0,'#66dd77'); ig.addColorStop(1,'#226633');
+  ctx.beginPath(); ctx.arc(14,-38,5.5,0,Math.PI*2); ctx.fillStyle=ig; ctx.fill();
+  // pupil
+  draw(BLK, () => { ctx.arc(15,-38, 2.8, 0, Math.PI*2); });
+  // shine
+  ctx.beginPath(); ctx.arc(11,-41,1.8,0,Math.PI*2); ctx.fillStyle=WHT; ctx.fill();
+  ctx.beginPath(); ctx.arc(15,-35,0.9,0,Math.PI*2); ctx.fillStyle=WHT; ctx.fill();
+
+  // ── ARM + GLOVE ──────────────────────────────────────────────────────────
+  draw(BLU, () => { ctx.ellipse(-13,-15, 4,7, 0.4, 0, Math.PI*2); });
+  draw(WHT, () => { ctx.arc(-17,-9, 6, 0, Math.PI*2); });
+
+  // ── LEGS ─────────────────────────────────────────────────────────────────
+  draw(BLU2, () => { ctx.ellipse(-4, 2+leg, 4,7, 0.15, 0, Math.PI*2); });
+  draw(BLU2, () => { ctx.ellipse( 5, 2-leg, 4,7,-0.15, 0, Math.PI*2); });
+
+  // ── SHOES ────────────────────────────────────────────────────────────────
+  // back shoe
+  draw(RED, () => { ctx.ellipse(-5, 12+leg, 12,6.5, 0, 0, Math.PI*2); });
+  // shoe highlight
+  ctx.beginPath(); ctx.ellipse(-8,9+leg, 5,2.5, -0.3,0,Math.PI*2);
+  ctx.fillStyle='rgba(255,255,255,0.3)'; ctx.fill();
+  // strap
+  draw(WHT, () => { ctx.rect(-15,8+leg, 18,3); });
+  // buckle
+  draw('#ffd700', () => { ctx.rect(-4,7+leg, 5,5); });
+
+  // front shoe
+  draw(RED, () => { ctx.ellipse(6, 12-leg, 12,6.5, 0, 0, Math.PI*2); });
+  ctx.beginPath(); ctx.ellipse(3,9-leg, 5,2.5, -0.3,0,Math.PI*2);
+  ctx.fillStyle='rgba(255,255,255,0.3)'; ctx.fill();
+  draw(WHT, () => { ctx.rect(-3,8-leg, 18,3); });
+  draw('#ffd700', () => { ctx.rect(7,7-leg, 5,5); });
+
+  ctx.restore();
+}
+
+function drawHUD() {
+  ctx.save();
+  ctx.font = 'bold 24px Arial';
+  ctx.shadowColor = '#000';
+  ctx.shadowBlur = 4;
+  ctx.fillStyle = '#FFD700';
+  ctx.fillText(`Rings: ${collected} / ${TOTAL_RINGS}`, 20, 40);
+
+  ctx.font = '16px Arial';
+  ctx.fillStyle = '#fff';
+  ctx.fillText('← → Move   Space = Jump', 20, H - 20);
+  ctx.restore();
+}
+
+function drawWin() {
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.55)';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.font = 'bold 72px Arial';
+  ctx.textAlign = 'center';
+  ctx.shadowColor = '#000';
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = '#FFD700';
+  ctx.fillText('YOU WIN!', W / 2, H / 2 - 20);
+
+  ctx.font = '28px Arial';
+  ctx.fillStyle = '#fff';
+  ctx.fillText(`All ${TOTAL_RINGS} rings collected!`, W / 2, H / 2 + 40);
+  ctx.fillText('Refresh to play again', W / 2, H / 2 + 80);
+  ctx.restore();
+}
+
+// ── Game loop ─────────────────────────────────────────────────────────────
+function update() {
+  if (won) return;
+
+  // movement
+  sonic.vx = 0;
+  if (keys['ArrowLeft'])  { sonic.vx = -SPEED; sonic.facing = -1; }
+  if (keys['ArrowRight']) { sonic.vx =  SPEED; sonic.facing =  1; }
+  if ((keys['Space'] || keys['ArrowUp']) && sonic.grounded) {
+    sonic.vy = JUMP_V;
+    sonic.grounded = false;
+  }
+
+  // animation frame
+  if (sonic.grounded && sonic.vx !== 0) {
+    sonic.frameTimer++;
+  } else {
+    sonic.frameTimer = 0;
+  }
+
+  resolveCollisions();
+
+  // camera: keep sonic ~1/3 from left
+  const targetX = sonic.x - W * 0.33;
+  cameraX += (targetX - cameraX) * 0.12;
+  cameraX = Math.max(0, Math.min(cameraX, LEVEL_W - W));
+
+  // ring collection
+  const sc = { x: sonic.x + sonic.w / 2, y: sonic.y + sonic.h / 2 };
+  for (const r of rings) {
+    if (r.collected) continue;
+    const dx = sc.x - r.x;
+    const dy = sc.y - r.y;
+    if (Math.sqrt(dx * dx + dy * dy) < 22) {
+      r.collected = true;
+      collected++;
+      if (collected === TOTAL_RINGS) won = true;
+    }
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+  drawBackground();
+  drawGround();
+  drawPlatforms();
+  drawRings();
+  drawSonic();
+  drawHUD();
+  if (won) drawWin();
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>
