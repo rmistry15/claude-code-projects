@@ -16,13 +16,27 @@ open didsbury-food.html
 
 ## Git workflow
 
-Every meaningful change must be committed and pushed to GitHub (`rmistry15/claude-code-projects`) so the user can revert if needed. After any edit:
+**This is a hard requirement:** commit and push to GitHub after every meaningful piece of work — new files, feature additions, bug fixes, visual changes. Never leave work uncommitted. The user relies on GitHub history to revert if something breaks.
+
+Remote: `https://github.com/rmistry15/claude-code-projects` (branch `main`)
 
 ```bash
 git add <file>
-git commit -m "descriptive message"
+git commit -m "short imperative summary of what changed and why"
 git push
 ```
+
+Commit message rules:
+- Imperative mood, lowercase: `fix sonic jump feel`, not `Fixed jump` or `Fixes jump`
+- One line for small changes; add a blank line + bullets for larger ones
+- Never vague: `update file` or `fix bug` are not acceptable
+
+When to commit:
+- After creating a new project file
+- After any visible change to an existing project (layout, logic, styling)
+- After fixing a bug
+- Before and after a large refactor
+- If multiple files change in one task, commit them together with a message that covers all changes
 
 ## Project architecture
 
